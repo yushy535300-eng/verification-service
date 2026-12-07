@@ -1,3 +1,5 @@
+import { docsPage } from './docs.mjs';
+
 const pages = {
   "/": [
     "驗證服務",
@@ -19,11 +21,7 @@ const pages = {
     "<section id=\"modes\"><h1>驗證測試台</h1><p>選擇驗證模式，測試後端放行結果。</p>\n<div class=\"grid\">\n<button class=\"mode active\" data-mode=\"none\"><strong>免驗證</strong><span>直接檢查請求與限流</span></button>\n<button class=\"mode\" data-mode=\"adaptive\"><strong>一般人機驗證</strong><span>依近期請求頻率決定是否出題</span></button>\n<button class=\"mode\" data-mode=\"turnstile\"><strong>Cloudflare Turnstile</strong><span id=\"providerState\">檢查服務設定</span></button>\n<button class=\"mode\" data-mode=\"image\"><strong>圖形驗證碼</strong><span>輸入圖片中的六位數字</span></button>\n</div>\n<div class=\"panel\"><div class=\"split\"><h2 id=\"selected\">免驗證</h2><button id=\"start\">建立通行證</button></div>\n<form id=\"challenge\" hidden><div id=\"widget\"></div><label id=\"imagePrompt\" hidden><img id=\"captcha\" alt=\"六位數字驗證碼\"><span>請輸入圖中的六位數字</span><input id=\"answer\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"off\"></label><button id=\"submit\" type=\"submit\">送出驗證</button></form>\n<p id=\"message\" role=\"status\">等待建立通行證</p><pre id=\"result\" hidden></pre></div></section>\n<section id=\"records\"><h2>請求紀錄</h2><div class=\"table\"><table><thead><tr><th>時間</th><th>模式</th><th>結果</th><th>耗時</th><th>請求編號</th></tr></thead><tbody id=\"entries\"></tbody></table></div></section>\n",
     "app.js"
   ],
-  "/docs": [
-    "API 文件",
-    "<h1>API 對接文件</h1><div class=\"panel\"><h2>申請通行證</h2><p>由合作方後端帶 <code>apikey</code> 標頭，送出會員識別碼。金鑰保留在後端。</p><pre>POST /v1/verify/session\nContent-Type: application/json\n\n{\"player\":\"會員識別碼\"}</pre><p>回應提供一次性 <code>session</code>、有效秒數與驗證頁 <code>path</code>。</p></div><div class=\"panel\"><h2>開啟驗證與查驗</h2><p>使用回應中的 <code>path</code> 開啟驗證頁。頁內模式需由後端申請時帶上網站 <code>origin</code>，前端載入 <code>/sdk/verify-embed.js</code> 後呼叫 <code>VerificationStudio.mount({ container, session })</code>。</p><pre>POST /v1/verify/result\n\n{\"player\":\"會員識別碼\",\"session\":\"通行證\"}</pre><p>合作方後端使用相同金鑰查詢。202 表示等待，只有 <code>ok: true</code> 表示通過。</p></div><div class=\"panel\"><h2>常見結果</h2><p>401 金鑰無效 · 403 無權限或來源 IP 不符 · 410 通行證逾時 · 429 請求過多。</p></div>",
-    ""
-  ],
+  "/docs": ["驗證對接文件", docsPage(), "docs.js"],
   "/login": [
     "登入",
     "<div class=\"auth panel\"><h1>登入會員中心</h1><form id=\"authForm\"><label>電子郵件<input name=\"email\" type=\"email\" required autocomplete=\"email\"></label>\n<label>密碼<input name=\"password\" type=\"password\" required minlength=\"12\" maxlength=\"128\" autocomplete=\"current-password\"></label>\n<button type=\"submit\" value=\"login\">登入</button></form><p>還沒有帳號？ <a href=\"/register\">立即註冊</a></p><p id=\"accountNotice\" role=\"status\"></p></div>",

@@ -1,3 +1,4 @@
+import { docsMarkdown } from './docs.mjs';
 import { page } from './pages.mjs';
 import { accountRoute, apiClient, completeVerification, defaultPrice } from './accounts.mjs';
 import { createServer } from 'node:http';
@@ -17,6 +18,7 @@ if ([secret, sitekey, hostname].some(Boolean) && ![secret, sitekey, hostname].ev
 const files = new Map([
   ['/sdk/verify-embed.js', ['application/javascript; charset=utf-8', 'verify-embed.js']],
   ['/account.js', ['application/javascript; charset=utf-8', 'account.js']],
+  ['/docs.js', ['application/javascript; charset=utf-8', 'docs.js']],
   ['/app.js', ['application/javascript; charset=utf-8', 'app.js']],
   ['/style.css', ['text/css; charset=utf-8', 'style.css']]
 ].map(([url, [mime, filename]]) => [url, [mime, readFileSync(new URL(filename, import.meta.url))]]));
@@ -116,6 +118,10 @@ const server = createServer(async (req, res) => {
   };
   if (req.method === 'GET' && path === '/health') return send(200, { ok:true });
   if (req.method === 'GET' && path === '/embed' && !frameOrigin) return send(400,{reason:'invalid_parent_origin'});
+  if (req.method === 'GET' && path === '/docs/download.md') {
+    res.writeHead(200, {'Content-Type':'text/markdown; charset=utf-8','Content-Disposition':'attachment; filename="verification-integration.md"'});
+    return res.end(docsMarkdown());
+  }
   const html = req.method === 'GET' ? page(path, path === '/pricing' ? defaultPrice() : 0) : null;
   if (html) {
     if (path === '/demo') {
