@@ -24,7 +24,7 @@ const pages = {
   "/docs": ["驗證對接文件", docsPage(), "docs.js"],
   "/login": [
     "登入",
-    "<div class=\"auth panel\"><h1>登入會員中心</h1><form id=\"authForm\"><label>電子郵件<input name=\"email\" type=\"email\" required autocomplete=\"email\"></label>\n<label>密碼<input name=\"password\" type=\"password\" required minlength=\"8\" maxlength=\"128\" autocomplete=\"current-password\"></label>\n<button type=\"submit\" value=\"login\">登入</button></form><p>還沒有帳號？ <a href=\"/register\">立即註冊</a></p><p id=\"accountNotice\" role=\"status\"></p></div>",
+    "<div class=\"auth panel\"><h1>登入會員中心</h1><form id=\"authForm\"><label>管理員帳號或會員信箱<input name=\"email\" type=\"text\" required autocomplete=\"username\" autocapitalize=\"none\"></label>\n<label>密碼<input name=\"password\" type=\"password\" required minlength=\"8\" maxlength=\"128\" autocomplete=\"current-password\"></label>\n<button type=\"submit\" value=\"login\">登入</button></form><p>還沒有帳號？ <a href=\"/register\">立即註冊</a></p><p id=\"accountNotice\" role=\"status\"></p></div>",
     "account.js"
   ],
   "/register": [

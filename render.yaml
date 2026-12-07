@@ -17,7 +17,5 @@ services:
         value: '1'
       - key: DATABASE_PATH
         value: /var/data/verification.sqlite
-      - key: ADMIN_EMAIL
-        sync: false
       - key: ADMIN_PASSWORD
         sync: false

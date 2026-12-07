@@ -80,20 +80,21 @@ function encodePassword(value) {
 }
 const emailValid = email => typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const passwordValid = password => typeof password === 'string' && password.length >= 8 && password.length <= 128;
-const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+const usernameValid = name => typeof name === 'string' && /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(name);
+const adminUsername = (process.env.ADMIN_USERNAME ?? 'admin').trim().toLowerCase();
 const adminPassword = process.env.ADMIN_PASSWORD;
-if (adminEmail || adminPassword) {
+if (process.env.ADMIN_USERNAME !== undefined || adminPassword !== undefined) {
   const problems = [];
-  if (!emailValid(adminEmail)) problems.push('ADMIN_EMAIL missing or invalid');
+  if (!usernameValid(adminUsername)) problems.push('ADMIN_USERNAME missing or invalid');
   if (!passwordValid(adminPassword)) problems.push('ADMIN_PASSWORD must contain 8 to 128 characters');
   if (problems.length) {
     console.warn('Admin bootstrap skipped: '+problems.join('; '));
   } else {
-    const existing = db.prepare('SELECT role FROM accounts WHERE email=?').get(adminEmail);
+    const existing = db.prepare('SELECT role FROM accounts WHERE email=?').get(adminUsername);
     if (existing && existing.role !== 'admin') {
-      console.warn('Admin bootstrap skipped: configured email already belongs to a member');
+      console.warn('Admin bootstrap skipped: configured username already belongs to a member');
     } else if (!existing) {
-      db.prepare("INSERT INTO accounts(email,password,role,active) VALUES (?,?,'admin',1)").run(adminEmail,encodePassword(adminPassword));
+      db.prepare("INSERT INTO accounts(email,password,role,active) VALUES (?,?,'admin',1)").run(adminUsername,encodePassword(adminPassword));
       console.info('Admin bootstrap completed');
     }
   }
@@ -156,10 +157,13 @@ export async function accountRoute(req,res,path,send,body) {
   if (!data) return send(400,{reason:'bad_request'});
   if (path === '/api/account/register' || path === '/api/account/login') {
     const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
-    if (!emailValid(email) || !passwordValid(data.password)) return send(400,{reason:'invalid_credentials_format'});
+    const registering = path.endsWith('/register');
+    if (!(emailValid(email) || (!registering && usernameValid(email))) || !passwordValid(data.password)) {
+      return send(400,{reason:'invalid_credentials_format'});
+    }
     let user = db.prepare('SELECT * FROM accounts WHERE email=?').get(email);
-    if (path.endsWith('/register')) {
-      if (user || email === adminEmail) return send(409,{reason:'account_exists'});
+    if (registering) {
+      if (user) return send(409,{reason:'account_exists'});
       const result = db.prepare('INSERT INTO accounts(email,password) VALUES (?,?)').run(email,encodePassword(data.password));
       user = {id:result.lastInsertRowid};
     } else {

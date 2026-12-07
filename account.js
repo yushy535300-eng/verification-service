@@ -68,7 +68,7 @@
   }
   const errors = {
     invalid_credentials:'帳號或密碼錯誤',account_exists:'此信箱已註冊',
-    invalid_credentials_format:'請確認信箱格式與密碼長度（至少 8 碼）',
+    invalid_credentials_format:'請確認帳號或信箱格式，密碼至少 8 碼',
     invalid_key_settings:'請確認名稱與 IPv4、IPv6 或 CIDR 白名單格式',key_limit:'最多可同時啟用 5 把金鑰',
     account_not_enabled:'正式 API 尚未開通',rate_limited:'請求過多，請稍後重試'
   };
