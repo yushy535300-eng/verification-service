@@ -36,3 +36,5 @@
 合作方後端申請通行證時送入 `{"player":"會員識別碼","origin":"https://客戶網站網域"}`，把回應的 `session` 交給前端。該網站前端載入本服務的 `/sdk/verify-embed.js`，並執行 `await VerificationStudio.mount({container: document.querySelector('#verify'), session})`。完成通知只有請求編號。合作方後端仍需呼叫結果 API，確認 `ok: true` 才接受操作。
 
 嵌入模式不依賴第三方 Cookie。正式網域用 HTTPS，本機開發可用 localhost 或 127.0.0.1。合作方若設定 CSP，須允許本服務為 script-src 和 frame-src。原本不帶 origin 的通行證使用獨立驗證頁或彈窗。
+
+嵌入元件預設隱藏。免驗證模式及一般人機模式的低風險請求會在背景送交後端，只有後端要求圖形挑戰或 Turnstile 時顯示視窗。一般人機模式會跨通行證計算同一客戶及會員識別碼的短時間請求頻率。嵌入結果只通知請求編號，合作方仍須查驗。

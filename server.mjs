@@ -25,6 +25,7 @@ const sessions = new Map();
 const attempts = new Map();
 const integrationTickets = new Map();
 const limits = new Map();
+const partnerRisk = new Map();
 const cutoff = 60000;
 const rateLimit = 40;
 const digest = value => createHash('sha256').update(value).digest();
@@ -206,7 +207,18 @@ const server = createServer(async (req, res) => {
     const now = Date.now();
     session.recent = session.recent.filter(time => time > now-cutoff);
     session.recent.push(now);
-    const challenge = input.mode === 'image' || (input.mode === 'adaptive' && session.recent.length >= 3) ? captcha() : null;
+    let needsChallenge = session.recent.length >= 3;
+    if (ticket && input.mode === 'adaptive') {
+      const riskKey = JSON.stringify([ticket.account,ticket.player]);
+      let risk = partnerRisk.get(riskKey);
+      if (!risk || risk.until <= now) {
+        if (!risk && partnerRisk.size >= 20000) return send(503,{reason:'server_busy'});
+        risk = { until:now+cutoff, count:0 };
+        partnerRisk.set(riskKey,risk);
+      }
+      needsChallenge = ++risk.count >= 3;
+    }
+    const challenge = input.mode === 'image' || (input.mode === 'adaptive' && needsChallenge) ? captcha() : null;
     const type = challenge ? 'image' : input.mode === 'turnstile' ? 'turnstile' : 'none';
     if (session.current && attempts.get(session.current)?.state === 'open') attempts.get(session.current).state = 'replaced';
     session.current = requestId;
@@ -246,6 +258,7 @@ setInterval(() => {
   for (const [id, item] of sessions) if (item.expires <= now) sessions.delete(id);
   for (const [id, item] of integrationTickets) if (item.expires + 300000 <= now) integrationTickets.delete(id);
   for (const [id, item] of attempts) if (item.expires + 300000 <= now) attempts.delete(id);
+  for (const [id, item] of partnerRisk) if (item.until <= now) partnerRisk.delete(id);
   for (const [id, item] of limits) if (item.until <= now) limits.delete(id);
 }, 30000).unref();
 server.listen(port, process.env.HOST ?? '127.0.0.1', () => console.log('Verification Studio listening on port', server.address().port));

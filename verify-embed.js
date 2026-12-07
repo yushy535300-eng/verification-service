@@ -42,25 +42,31 @@
     url.hash = new URLSearchParams({session,channel,caller:location.origin}).toString();
     const frame = document.createElement('iframe');
     frame.title = '人機驗證';
+    frame.hidden = true;
+    frame.style.display = 'none';
     frame.width = '100%';
     frame.height = '440';
     frame.referrerPolicy = 'no-referrer';
     frame.src = url.href;
     return new Promise((resolve,reject) => {
-      const timeout = setTimeout(() => {
-        window.removeEventListener('message',receive);
-        frame.remove();
-        reject(new Error('verification_timeout'));
-      },timeoutMs);
-      function receive(event) {
-        const data = event.data;
-        if (event.origin !== service || event.source !== frame.contentWindow ||
-            data?.type !== 'verification_complete' || data.channel !== channel ||
-            typeof data.requestId !== 'string') return;
+      const timeout = setTimeout(() => finish(new Error('verification_timeout')),timeoutMs);
+      function finish(error, result) {
         clearTimeout(timeout);
         window.removeEventListener('message',receive);
         frame.remove();
-        resolve({requestId:data.requestId});
+        if (error) reject(error);
+        else resolve(result);
+      }
+      function receive(event) {
+        const data = event.data;
+        if (event.origin !== service || event.source !== frame.contentWindow || data?.channel !== channel) return;
+        if (data.type === 'verification_interaction') {
+          frame.hidden = false;
+          frame.style.display = 'block';
+          return;
+        }
+        if (data.type === 'verification_error') return finish(new Error(data.reason ?? 'verification_unavailable'));
+        if (data.type === 'verification_complete' && typeof data.requestId === 'string') finish(null,{requestId:data.requestId});
       }
       window.addEventListener('message',receive);
       container.replaceChildren(frame);

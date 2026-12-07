@@ -80,14 +80,28 @@ buttons.forEach(button => button.addEventListener('click', () => {
   show('等待建立通行證');
 }));
 buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
+function notifyParent(type, fields = {}) {
+  if (ticket && channel && callerOrigin) {
+    (embedded ? window.parent : window.opener)?.postMessage({ type, channel, ...fields }, callerOrigin);
+  }
+}
+
 byId('start').addEventListener('click', async () => {
   clear(); busy(true);
   byId('result').hidden = true;
   show('正在建立通行證');
   try {
     current = await api('/api/challenges', {mode,ticket,embedOrigin});
-    if (!current.requestId) return show(messages[current.reason] ?? current.reason);
+    if (!current.requestId) {
+      if (embedded) notifyParent('verification_error', { reason:current.reason });
+      return show(messages[current.reason] ?? current.reason);
+    }
     byId('challenge').hidden = false;
+    if (embedded && current.type === 'none') {
+      byId('challenge').requestSubmit();
+      return;
+    }
+    if (embedded) notifyParent('verification_interaction');
     if (current.type === 'image') {
       byId('imagePrompt').hidden = false;
       byId('captcha').src = current.image;
@@ -105,6 +119,7 @@ byId('start').addEventListener('click', async () => {
     }
     show('通行證已建立');
   } catch {
+    if (embedded) notifyParent('verification_error', { reason:'verification_unavailable' });
     clear(); show('無法建立驗證，請重試');
   } finally { busy(false); }
 });
@@ -119,11 +134,11 @@ byId('challenge').addEventListener('submit', async event => {
     byId('result').textContent = JSON.stringify(data, null, 2);
     byId('result').hidden = false;
     show(messages[data.reason] ?? data.reason);
-    if (ticket && channel && callerOrigin && data.requestId) {
-      (embedded ? window.parent : window.opener)?.postMessage({ type:'verification_complete', channel, requestId:data.requestId }, callerOrigin);
-    }
+    if (data.requestId) notifyParent('verification_complete', { requestId:data.requestId });
+    else if (embedded) notifyParent('verification_error', { reason:data.reason });
     if (!embedded) await refresh().catch(() => { byId('service').textContent = '紀錄暫時無法更新'; });
   } catch {
+    if (embedded) notifyParent('verification_error', { reason:'verification_unavailable' });
     clear(); show('連線中斷，請重新建立通行證');
   } finally { busy(false); }
 });
@@ -131,6 +146,8 @@ if (embedded) {
   byId('modes').querySelector('h1').textContent = '人機驗證';
   byId('modes').querySelector('p').textContent = '完成本次驗證以繼續。';
   byId('modes').querySelector('.grid').hidden = true;
+  byId('start').hidden = true;
+  byId('start').click();
 } else {
   refresh().catch(() => { byId('service').textContent = '無法取得服務狀態'; });
 }
