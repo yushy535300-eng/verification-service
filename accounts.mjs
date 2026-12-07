@@ -18,6 +18,12 @@ db.exec(`
     hash TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id),
     prefix TEXT NOT NULL, ips TEXT NOT NULL, mode TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS request_records (
+    account INTEGER NOT NULL REFERENCES accounts(id), request_id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL, reason TEXT NOT NULL, status INTEGER NOT NULL,
+    ms INTEGER NOT NULL, time TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS request_records_account_time ON request_records(account,time DESC);
   CREATE TABLE IF NOT EXISTS config (name TEXT PRIMARY KEY, amount INTEGER NOT NULL);
   INSERT OR IGNORE INTO config VALUES ('price', 15);
   CREATE TABLE IF NOT EXISTS ledger (
@@ -52,23 +58,31 @@ function sessionCookie(value, age) {
   return 'studio_account='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(process.env.SECURE_COOKIE === '1' ? '; Secure' : '');
 }
 const validModes = new Set(['none','adaptive','image','turnstile']);
-const defaultPrice = () => db.prepare("SELECT amount FROM config WHERE name='price'").get().amount;
+export const defaultPrice = () => db.prepare("SELECT amount FROM config WHERE name='price'").get().amount;
 const amountValid = amount => Number.isSafeInteger(amount) && amount >= 0 && amount <= 100000000;
 
+function logVerification(account, record) {
+  db.prepare('INSERT INTO request_records VALUES (?,?,?,?,?,?,?)').run(account,record.requestId,record.mode,record.reason,record.status,record.ms,record.time);
+}
 export function apiClient(req) {
   if (typeof req.headers.apikey !== 'string' || req.headers.apikey.length !== 67) return null;
   const key = db.prepare('SELECT k.*, a.active, a.price, a.balance FROM keys k JOIN accounts a ON a.id=k.account WHERE k.hash=?').get(hash(req.headers.apikey));
   return key && {...key, price:key.price ?? defaultPrice(), ips:JSON.parse(key.ips)};
 }
-export function chargeVerification(account, requestId, cents) {
-  if (!cents) return true;
+export function completeVerification(account, cents, record) {
   db.exec('BEGIN IMMEDIATE');
   try {
-    const previous = db.prepare('SELECT id FROM ledger WHERE request_id=? AND account=?').get(requestId,account);
-    const updated = previous || db.prepare('UPDATE accounts SET balance=balance-? WHERE id=? AND active=1 AND balance>=? RETURNING balance').get(cents,account,cents);
-    if (updated && !previous) db.prepare("INSERT INTO ledger(account,request_id,kind,amount,balance) VALUES (?,?,'verification',?,?)").run(account,requestId,-cents,updated.balance);
+    if (record.status === 200) {
+      const updated = db.prepare('UPDATE accounts SET balance=balance-? WHERE id=? AND active=1 AND balance>=? RETURNING balance').get(cents,account,cents);
+      if (!updated) {
+        record.status = 402;
+        record.reason = 'billing_or_account_unavailable';
+      } else if (cents) {
+        db.prepare("INSERT INTO ledger(account,request_id,kind,amount,balance) VALUES (?,?,'verification',?,?)").run(account,record.requestId,-cents,updated.balance);
+      }
+    }
+    logVerification(account,record);
     db.exec('COMMIT');
-    return Boolean(updated);
   } catch(error) {
     db.exec('ROLLBACK');
     throw error;
@@ -82,7 +96,8 @@ export async function accountRoute(req,res,path,send,body) {
     const keys = db.prepare('SELECT prefix,ips,mode FROM keys WHERE account=?').all(account.id).map(key=>({...key,ips:JSON.parse(key.ips)}));
     const ledger = db.prepare('SELECT request_id,kind,amount,balance,time FROM ledger WHERE account=? ORDER BY id DESC LIMIT 50').all(account.id);
     const members = account.role === 'admin' ? db.prepare("SELECT id,email,active,balance,price FROM accounts WHERE role='member' ORDER BY id DESC LIMIT 100").all() : undefined;
-    return send(200,{email:account.email,role:account.role,active:Boolean(account.active),balance:account.balance,price:account.price ?? defaultPrice(),defaultPrice:defaultPrice(),keys,ledger,members});
+    const requests = db.prepare('SELECT request_id,mode,reason,status,ms,time FROM request_records WHERE account=? ORDER BY time DESC LIMIT 100').all(account.id);
+    return send(200,{requests,email:account.email,role:account.role,active:Boolean(account.active),balance:account.balance,price:account.price ?? defaultPrice(),defaultPrice:defaultPrice(),keys,ledger,members});
   }
   if (req.method !== 'POST') return send(404,{reason:'not_found'});
   if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return send(415,{reason:'json_required'});

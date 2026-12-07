@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=24 <25" },
-  "scripts": { "start": "node server.mjs", "check": "node --check server.mjs && node --check accounts.mjs && node --check app.js && node --check account.js && node --check verify-embed.js" }
+  "scripts": { "start": "node server.mjs", "check": "node --check pages.mjs && node --check server.mjs && node --check accounts.mjs && node --check app.js && node --check account.js && node --check verify-embed.js" }
 }

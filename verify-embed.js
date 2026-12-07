@@ -5,7 +5,7 @@
       return Promise.reject(new Error('invalid_session'));
     }
     const channel = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16)).join('-');
-    const url = new URL('/', service);
+    const url = new URL('/demo', service);
     url.hash = new URLSearchParams({session, channel, caller:location.origin}).toString();
     const popup = window.open(url, 'verify-'+channel, 'popup,width=720,height=760');
     if (!popup) return Promise.reject(new Error('popup_blocked'));

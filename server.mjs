@@ -1,4 +1,5 @@
-import { accountRoute, apiClient, chargeVerification } from './accounts.mjs';
+import { page } from './pages.mjs';
+import { accountRoute, apiClient, completeVerification, defaultPrice } from './accounts.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomInt, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -14,7 +15,6 @@ if ([secret, sitekey, hostname].some(Boolean) && ![secret, sitekey, hostname].ev
 }
 
 const files = new Map([
-  ['/', ['text/html; charset=utf-8', 'index.html']],
   ['/sdk/verify-embed.js', ['application/javascript; charset=utf-8', 'verify-embed.js']],
   ['/account.js', ['application/javascript; charset=utf-8', 'account.js']],
   ['/app.js', ['application/javascript; charset=utf-8', 'app.js']],
@@ -102,11 +102,16 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify(data));
   };
   if (req.method === 'GET' && path === '/health') return send(200, { ok:true });
-  if (req.method === 'GET' && files.has(path)) {
-    if (path === '/') {
+  const html = req.method === 'GET' ? page(path, path === '/pricing' ? defaultPrice() : 0) : null;
+  if (html) {
+    if (path === '/demo') {
       const id = randomBytes(24).toString('hex');
       res.setHeader('Set-Cookie', 'verify_session='+id+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=1800'+(process.env.SECURE_COOKIE === '1' ? '; Secure' : ''));
     }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(html);
+  }
+  if (req.method === 'GET' && files.has(path)) {
     const [mime, data] = files.get(path);
     res.writeHead(200, { 'Content-Type': mime });
     return res.end(data);
@@ -132,7 +137,7 @@ const server = createServer(async (req, res) => {
       if (integrationTickets.size >= 20000) return send(503, { reason: 'server_busy' });
       const ticket = randomBytes(32).toString('base64url');
       integrationTickets.set(digest(ticket).toString('hex'), { player:input.player, expires:start+ttl, mode:client.mode, account:client.account, cents:client.mode === 'none' ? 0 : client.price });
-      return send(201, { ok:true, session:ticket, expiresIn:Math.ceil(ttl/1000), scope:'verify', path:'/#session='+ticket });
+      return send(201, { ok:true, session:ticket, expiresIn:Math.ceil(ttl/1000), scope:'verify', path:'/demo#session='+ticket });
     }
     const ticket = typeof input.session === 'string' && integrationTickets.get(digest(input.session).toString('hex'));
     if (!ticket || ticket.player !== input.player || ticket.account !== client.account) return send(404, { reason:'challenge_not_found' });
@@ -190,23 +195,23 @@ const server = createServer(async (req, res) => {
   // Reserve synchronously before any provider call so concurrent requests cannot reuse it.
   attempt.state = 'used';
   if (attempt.ticket) attempt.ticket.started = true;
-  let [status, reason] = attempt.expires <= Date.now() ? [410, 'challenge_expired']
+  const [status, reason] = attempt.expires <= Date.now() ? [410, 'challenge_expired']
     : attempt.type === 'image' ? (
       typeof input.answer === 'string' && timingSafeEqual(attempt.answer, digest(input.answer.trim()))
         ? [200, 'verified'] : [422, 'wrong_answer']
     ) : attempt.type === 'turnstile' ? await verifyTurnstile(input.token) : [200, 'allowed'];
-  if (attempt.ticket && status === 200) {
-    try {
-      if (!chargeVerification(attempt.ticket.account,input.requestId,attempt.ticket.cents)) {
-        [status,reason] = [402,'insufficient_balance'];
-      }
-    } catch { [status,reason] = [503,'billing_unavailable']; }
-  }
   const record = { requestId:input.requestId, mode:attempt.mode, reason, status, ms:Date.now()-start, time:new Date().toISOString() };
-  if (attempt.ticket) attempt.ticket.result = { ok:status === 200, ...record };
+  if (attempt.ticket) {
+    try { completeVerification(attempt.ticket.account,attempt.ticket.cents,record); }
+    catch {
+      record.status = 503;
+      record.reason = 'billing_unavailable';
+    }
+    attempt.ticket.result = { ok:record.status === 200, ...record };
+  }
   session.history.unshift(record);
   session.history.length = Math.min(session.history.length, 30);
-  return send(status, { ok:status === 200, ...record });
+  return send(record.status, { ok:record.status === 200, ...record });
 });
 server.requestTimeout = 10000;
 setInterval(() => {
