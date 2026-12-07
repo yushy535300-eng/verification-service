@@ -83,11 +83,22 @@ const passwordValid = password => typeof password === 'string' && password.lengt
 const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
 const adminPassword = process.env.ADMIN_PASSWORD;
 if (adminEmail || adminPassword) {
-  if (!emailValid(adminEmail) || !passwordValid(adminPassword)) throw new Error('Set ADMIN_EMAIL and an ADMIN_PASSWORD of 8 to 128 characters');
-  const existing = db.prepare('SELECT role FROM accounts WHERE email=?').get(adminEmail);
-  if (existing && existing.role !== 'admin') throw new Error('ADMIN_EMAIL already belongs to a member');
-  if (!existing) db.prepare("INSERT INTO accounts(email,password,role,active) VALUES (?,?,'admin',1)").run(adminEmail,encodePassword(adminPassword));
+  const problems = [];
+  if (!emailValid(adminEmail)) problems.push('ADMIN_EMAIL missing or invalid');
+  if (!passwordValid(adminPassword)) problems.push('ADMIN_PASSWORD must contain 8 to 128 characters');
+  if (problems.length) {
+    console.warn('Admin bootstrap skipped: '+problems.join('; '));
+  } else {
+    const existing = db.prepare('SELECT role FROM accounts WHERE email=?').get(adminEmail);
+    if (existing && existing.role !== 'admin') {
+      console.warn('Admin bootstrap skipped: configured email already belongs to a member');
+    } else if (!existing) {
+      db.prepare("INSERT INTO accounts(email,password,role,active) VALUES (?,?,'admin',1)").run(adminEmail,encodePassword(adminPassword));
+      console.info('Admin bootstrap completed');
+    }
+  }
 }
+
 
 const roleCookie = /(?:^|;\s*)studio_account=([a-f0-9]{64})(?:;|$)/;
 function loggedIn(req) {
@@ -148,7 +159,7 @@ export async function accountRoute(req,res,path,send,body) {
     if (!emailValid(email) || !passwordValid(data.password)) return send(400,{reason:'invalid_credentials_format'});
     let user = db.prepare('SELECT * FROM accounts WHERE email=?').get(email);
     if (path.endsWith('/register')) {
-      if (user) return send(409,{reason:'account_exists'});
+      if (user || email === adminEmail) return send(409,{reason:'account_exists'});
       const result = db.prepare('INSERT INTO accounts(email,password) VALUES (?,?)').run(email,encodePassword(data.password));
       user = {id:result.lastInsertRowid};
     } else {
