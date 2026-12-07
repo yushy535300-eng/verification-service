@@ -116,6 +116,10 @@ const server = createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(data));
   };
+  if (req.method === 'GET' && path === '/dashboard/admin') {
+    res.writeHead(302,{Location:'/admin'});
+    return res.end();
+  }
   if (req.method === 'GET' && path === '/health') return send(200, { ok:true });
   if (req.method === 'GET' && path === '/embed' && !frameOrigin) return send(400,{reason:'invalid_parent_origin'});
   if (req.method === 'GET' && path === '/docs/download.md') {

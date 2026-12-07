@@ -101,6 +101,16 @@ if (process.env.ADMIN_USERNAME !== undefined || adminPassword !== undefined) {
 }
 
 
+// One-time restoration for an explicitly selected existing member.
+const activateEmail = process.env.ACTIVATE_MEMBER_ONCE?.trim().toLowerCase();
+if (emailValid(activateEmail)) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const migration = db.prepare('INSERT OR IGNORE INTO config(name,amount) VALUES (?,0)').run('activated:'+hash(activateEmail));
+    if (migration.changes) db.prepare("UPDATE accounts SET active=1 WHERE email=? AND role='member'").run(activateEmail);
+    db.exec('COMMIT');
+  } catch(error) { db.exec('ROLLBACK'); throw error; }
+}
 const roleCookie = /(?:^|;\s*)studio_account=([a-f0-9]{64})(?:;|$)/;
 function loggedIn(req) {
   const raw = req.headers.cookie?.match(roleCookie)?.[1];
@@ -164,7 +174,7 @@ export async function accountRoute(req,res,path,send,body) {
     let user = db.prepare('SELECT * FROM accounts WHERE email=?').get(email);
     if (registering) {
       if (user) return send(409,{reason:'account_exists'});
-      const result = db.prepare('INSERT INTO accounts(email,password) VALUES (?,?)').run(email,encodePassword(data.password));
+      const result = db.prepare('INSERT INTO accounts(email,password,active) VALUES (?,?,1)').run(email,encodePassword(data.password));
       user = {id:result.lastInsertRowid};
     } else {
       const [salt, digest] = (user?.password ?? dummy).split(':');

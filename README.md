@@ -7,7 +7,7 @@
 1. 解壓縮，把資料夾內檔案（包含 `.gitignore`）推到自己的 GitHub 儲存庫。
 2. 在 Render 建立 Blueprint，選取該 GitHub 儲存庫。內附 `render.yaml`，它會建立單一 Node Web Service 及 1 GB 持久磁碟，屬付費配置。
 3. 在 Render 填寫至少 8 字元的 `ADMIN_PASSWORD`。首次啟動會建立預設管理員 `admin`，可選填 `ADMIN_USERNAME` 改用自己的帳號。既有管理員的密碼不會因環境變數改動而更新。
-4. 部署完成後開啟 Render 提供的網址。先註冊測試會員，再用管理員登入，在 `/dashboard/admin` 開通測試會員與加值。
+4. 部署完成後開啟 Render 提供的網址。先註冊測試會員，再用管理員登入，在 `/admin` 開通測試會員與加值。
 5. 正式啟用 Turnstile 時，設定 `TURNSTILE_SITEKEY`、`TURNSTILE_SECRET` 和 `TURNSTILE_HOSTNAME`，主機名填實際驗證站的網域，不含通訊協定。
 
 本機可以執行 `npm start`，預設 http://127.0.0.1:3000 。本機管理員同樣由上述管理員環境變數建立。

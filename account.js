@@ -24,14 +24,14 @@
       return null;
     });
     if (get('authForm')) {
-      if (account) location.replace('/dashboard');
+      if (account) location.replace(account.role === 'admin' ? '/admin' : '/dashboard');
       return;
     }
     if (!account) { location.replace('/login'); return; }
     get('memberArea').hidden = false;
     get('logout').hidden = false;
     get('memberSummary').textContent = account.email+' · 餘額 '+money(account.balance)+' · 單價 '+money(account.price);
-    const adminLink = document.querySelector('aside a[href="/dashboard/admin"]');
+    const adminLink = document.querySelector('aside a[href="/admin"]');
     if (adminLink) adminLink.hidden = account.role !== 'admin';
     if (get('membershipState')) get('membershipState').textContent = account.active ? '正式 API 已開通' : '正式 API 待開通。沙盒可立即使用。';
     if (get('keyForm')) renderKeys(account);
@@ -55,7 +55,7 @@
     tableRows('memberRequests',account.requests,6,entry => [entry.time,modes[entry.mode] ?? entry.mode,outcomes[entry.reason] ?? entry.reason,entry.status,entry.ms+' ms',entry.request_id]);
     if (get('adminArea')) {
       get('adminArea').hidden = account.role !== 'admin';
-      if (account.role !== 'admin') { get('accountNotice').textContent = '此頁限管理員使用'; return; }
+      if (account.role !== 'admin') { get('accountNotice').textContent = '此頁限管理員使用。請登出後使用管理員帳號登入。'; return; }
       get('priceForm').elements.price.value = (account.defaultPrice/100).toFixed(2);
       members = account.members;
       const select = get('memberForm').elements.id;
