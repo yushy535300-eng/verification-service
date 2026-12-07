@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: verification-service
+    runtime: node
+    plan: starter
+    buildCommand: npm run check
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: verification-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: SECURE_COOKIE
+        value: '1'
+      - key: DATABASE_PATH
+        value: /var/data/verification.sqlite
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
