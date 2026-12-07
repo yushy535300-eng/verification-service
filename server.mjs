@@ -1,6 +1,6 @@
 import { docsMarkdown } from './docs.mjs';
 import { page } from './pages.mjs';
-import { accountRoute, apiClient, completeVerification, defaultPrice } from './accounts.mjs';
+import { accountRoute, apiClient, completeVerification, defaultPrice, keyAllowsIp, markKeyUsed } from './accounts.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomInt, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -146,11 +146,12 @@ const server = createServer(async (req, res) => {
     const client = apiClient(req);
     if (!client) return send(401, { reason: 'invalid_api_key' });
     if (!client.active) return send(403,{reason:'account_not_enabled'});
-    if (client.ips.length && !client.ips.includes(req.socket.remoteAddress ?? '')) return send(403, { reason: 'source_not_allowed' });
+    if (!keyAllowsIp(client.ips,req.socket.remoteAddress)) return send(403, { reason: 'source_not_allowed' });
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return send(415, { reason: 'json_required' });
     let input;
     try { input = await body(req); } catch { return send(400, { reason: 'bad_request' }); }
     if (!input) return send(400, { reason: 'bad_request' });
+    markKeyUsed(client.key_id);
     if (path.endsWith('/session')) {
       if (typeof input.player !== 'string' || !input.player.trim() || input.player.length > 128) return send(400, { reason: 'bad_request' });
       const origin = input.origin === undefined ? null : partnerOrigin(input.origin);

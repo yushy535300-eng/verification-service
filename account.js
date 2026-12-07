@@ -34,15 +34,7 @@
     const adminLink = document.querySelector('aside a[href="/dashboard/admin"]');
     if (adminLink) adminLink.hidden = account.role !== 'admin';
     if (get('membershipState')) get('membershipState').textContent = account.active ? '正式 API 已開通' : '正式 API 待開通。沙盒可立即使用。';
-    if (get('keyForm')) {
-      get('keyForm').hidden = !account.active;
-      const key = account.keys[0];
-      get('keyInfo').textContent = key ? key.prefix+'… · '+key.mode+' · 白名單 '+key.ips.length+' 個 IP' : account.active ? '尚無正式金鑰' : '正式 API 待開通';
-      if (key) {
-        get('keyForm').elements.ips.value = key.ips.join(', ');
-        get('keyForm').elements.mode.value = key.mode;
-      }
-    }
+    if (get('keyForm')) renderKeys(account);
     function tableRows(id, entries, columns, toCells) {
       const table = get(id);
       if (!table) return;
@@ -77,7 +69,7 @@
   const errors = {
     invalid_credentials:'帳號或密碼錯誤',account_exists:'此信箱已註冊',
     invalid_credentials_format:'請確認信箱格式與密碼長度（至少 12 碼）',
-    invalid_key_settings:'請輸入有效的 IPv4 或 IPv6 位址',
+    invalid_key_settings:'請確認名稱與 IPv4、IPv6 或 CIDR 白名單格式',key_limit:'最多可同時啟用 5 把金鑰',
     account_not_enabled:'正式 API 尚未開通',rate_limited:'請求過多，請稍後重試'
   };
   function action(id,type,handler) {
@@ -100,13 +92,72 @@
     await call('/'+event.submitter.value,fields(event));
     event.currentTarget?.reset();
   });
+  const labels = { create:'建立金鑰',rename:'改名',ips:'白名單',rotate:'輪替',revoke:'停用' };
+  const modeNames = {image:'圖形驗證',adaptive:'一般人機',turnstile:'Turnstile',none:'免驗證'};
+  let selectedKey, keyAction;
+  function editKey(type,key) {
+    const form = get('keyForm');
+    keyAction = type;
+    selectedKey = key;
+    form.reset();
+    get('keyName').hidden = type !== 'create' && type !== 'rename';
+    get('keyMode').hidden = type !== 'create';
+    get('keyIps').hidden = type !== 'ips';
+    form.elements.name.required = !get('keyName').hidden;
+    form.elements.name.value = key?.name ?? '';
+    form.elements.ips.value = key?.ips.join('\n') ?? '';
+    get('keyDialogTitle').textContent = labels[type];
+    get('keyDialogMessage').textContent = type === 'rotate' ? '輪替後，舊金鑰將立即失效。' : type === 'revoke' ? '停用後，這把金鑰將立即失效。' : type === 'ips' ? '每行一個 IP 或 CIDR 網段。留空允許任意來源。' : '';
+    get('saveKey').textContent = ['rotate','revoke','create'].includes(type) ? labels[type] : '儲存';
+    get('keyDialog').showModal();
+  }
+  function renderKeys(account) {
+    const count = account.keys.filter(key=>!key.revoked_at).length;
+    get('createKey').disabled = !account.active || count >= 5;
+    get('keyInfo').textContent = account.active ? count+' / 5 把使用中' : '正式 API 待開通';
+    const date = value => value ? new Date(value).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}) : '—';
+    const table = get('keyRows');
+    table.replaceChildren(...account.keys.map(key => {
+      const row = document.createElement('tr');
+      const status = key.revoked_at ? '已停用' : account.active ? '使用中' : '帳號未開通';
+      for (const value of [key.name,key.prefix+'…',modeNames[key.mode],key.ips.length ? key.ips.length+' 個來源' : '不限來源',date(key.created_at),key.last_used_at ? date(key.last_used_at) : '未有使用紀錄']) row.insertCell().textContent=value;
+      const cell = row.insertCell();
+      cell.textContent=status;
+      if (!key.revoked_at && account.active) {
+        for (const type of ['ips','rename','rotate','revoke']) {
+          const button = document.createElement('button');
+          button.type='button';
+          button.className='key-action';
+          button.textContent=labels[type];
+          button.addEventListener('click',()=>editKey(type,key));
+          cell.append(button);
+        }
+      }
+      return row;
+    }));
+    if (!account.keys.length) {
+      const cell = table.insertRow().insertCell();
+      cell.colSpan=7;
+      cell.textContent='尚無金鑰';
+    }
+  }
+  get('createKey')?.addEventListener('click',()=>editKey('create'));
+  for (const id of ['cancelKey','closeKey']) get(id)?.addEventListener('click',()=>get('keyDialog').close());
   action('keyForm','submit',async event => {
     const data=fields(event);
-    const result=await call('/key',{mode:data.mode,ips:data.ips.split(',').map(value=>value.trim()).filter(Boolean)});
-    get('keySecret').textContent = result.key;
-    get('keySecret').hidden = false;
+    const payload = {id:selectedKey?.key_id,name:data.name,mode:data.mode,ips:data.ips.split(/[\n,]+/).map(value=>value.trim()).filter(Boolean)};
+    try {
+      const result=await call('/key'+(keyAction==='create'?'':'/'+keyAction),payload);
+      const secret = get('keySecret');
+      secret.textContent = result.key ? '請立即保存完整金鑰。這是唯一顯示機會。\n'+result.key : '';
+      secret.hidden = !result.key;
+      get('keyDialog').close();
+      if (result.key) secret.focus();
+    } catch(error) {
+      get('keyDialogMessage').textContent=errors[error.message] ?? '操作失敗，請重試';
+      throw error;
+    }
   });
-  action('revoke','click',async () => { await call('/key/revoke',{}); get('keySecret').replaceChildren(); get('keySecret').hidden=true; });
   action('logout','click',async () => { await call('/logout',{}); location.replace('/login'); });
   const cents = value => Math.round(Number(value)*100);
   action('priceForm','submit',event => call('/admin/price',{price:cents(fields(event).price)}));

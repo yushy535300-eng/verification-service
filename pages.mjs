@@ -37,11 +37,7 @@ const pages = {
     "<h1>會員總覽</h1><div class=\"panel\"><p id=\"membershipState\"></p><div class=\"actions\"><a class=\"primary\" href=\"/demo\">測試驗證</a><a class=\"secondary\" href=\"/docs\">API 文件</a></div></div>",
     "account.js"
   ],
-  "/dashboard/keys": [
-    "API 金鑰",
-    "<h1>API 金鑰</h1><div class=\"panel\"><form id=\"keyForm\"><label>驗證模式<select name=\"mode\"><option value=\"image\">圖形驗證碼</option><option value=\"adaptive\">一般人機驗證</option><option value=\"turnstile\">Cloudflare Turnstile</option><option value=\"none\">免驗證</option></select></label>\n<label>伺服器來源 IP（逗號分隔）<input name=\"ips\"></label><button type=\"submit\">建立或輪替金鑰</button> <button type=\"button\" id=\"revoke\">停用金鑰</button></form>\n<p id=\"keyInfo\"></p><pre id=\"keySecret\" hidden></pre></div>",
-    "account.js"
-  ],
+  "/dashboard/keys": ["金鑰管理", "<div class=\"split\"><h1>金鑰管理</h1><button id=\"createKey\" type=\"button\">建立金鑰</button></div>\n<p id=\"keyInfo\"></p><pre id=\"keySecret\" tabindex=\"0\" hidden></pre>\n<div class=\"table\"><table><thead><tr><th>名稱</th><th>金鑰</th><th>模式</th><th>白名單</th><th>建立日期</th><th>最後使用</th><th>狀態與操作</th></tr></thead><tbody id=\"keyRows\"></tbody></table></div>\n<dialog id=\"keyDialog\" aria-labelledby=\"keyDialogTitle\"><form id=\"keyForm\"><div class=\"split\"><h2 id=\"keyDialogTitle\"></h2><button id=\"closeKey\" type=\"button\" aria-label=\"關閉\">×</button></div>\n<label id=\"keyName\">名稱<input name=\"name\" maxlength=\"48\" placeholder=\"例如「正式站」\"></label>\n<label id=\"keyMode\">驗證模式<select name=\"mode\"><option value=\"image\">圖形驗證碼</option><option value=\"adaptive\">一般人機驗證</option><option value=\"turnstile\">Cloudflare Turnstile</option><option value=\"none\">免驗證</option></select></label>\n<label id=\"keyIps\">來源 IP 或 CIDR<textarea name=\"ips\" rows=\"4\" placeholder=\"每行一個位址，例如 192.0.2.0/24\"></textarea></label>\n<p id=\"keyDialogMessage\" role=\"status\"></p><div class=\"actions\"><button id=\"cancelKey\" type=\"button\">取消</button><button id=\"saveKey\" type=\"submit\">儲存</button></div></form></dialog>", "account.js"],
   "/dashboard/wallet": [
     "錢包",
     "<h1>錢包</h1><p>目前由管理員加值。每筆金額與餘額以帳務流水為準。</p><div class=\"table\"><table><thead><tr><th>時間 (UTC)</th><th>類型</th><th>金額</th><th>餘額</th><th>請求編號</th></tr></thead><tbody id=\"ledgerRows\"></tbody></table></div>\n",

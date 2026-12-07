@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
-import { isIP } from 'node:net';
+import { isIP, BlockList } from 'node:net';
 
 const db = new DatabaseSync(process.env.DATABASE_PATH ?? 'verification.sqlite');
 db.exec(`
@@ -32,6 +32,46 @@ db.exec(`
     balance INTEGER NOT NULL, time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 `);
+const existingColumns = new Set(db.prepare('PRAGMA table_info(keys)').all().map(x=>x.name));
+db.exec('BEGIN IMMEDIATE');
+try {
+  for (const [name,type] of [
+    ['key_id','TEXT'],['name',"TEXT NOT NULL DEFAULT '正式'"],['created_at','TEXT'],
+    ['last_used_at','TEXT'],['revoked_at','TEXT']
+  ]) if (!existingColumns.has(name)) db.exec('ALTER TABLE keys ADD COLUMN '+name+' '+type);
+  db.exec('UPDATE keys SET key_id=lower(hex(randomblob(16))) WHERE key_id IS NULL');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS keys_public_id ON keys(key_id)');
+  db.exec('COMMIT');
+} catch(error) { db.exec('ROLLBACK'); throw error; }
+
+function ipRule(value) {
+  if (typeof value !== 'string' || value.length > 100) return null;
+  const [address,prefix,...extra] = value.split('/');
+  const version = isIP(address);
+  if (!version || extra.length || (prefix !== undefined && (!/^\d{1,3}$/.test(prefix) || +prefix > (version===4 ? 32 : 128)))) return null;
+  return {address,version,prefix};
+}
+export function keyAllowsIp(ips, address) {
+  if (!ips.length) return true;
+  const candidate = typeof address === 'string' ? address.replace(/^::ffff:(?=\d+\.)/i,'') : '';
+  const version = isIP(candidate);
+  if (!version) return false;
+  const list = new BlockList();
+  for (const value of ips) {
+    const rule = ipRule(value);
+    if (!rule) continue;
+    const family = rule.version===4?'ipv4':'ipv6';
+    if (rule.prefix === undefined) list.addAddress(rule.address,family);
+    else list.addSubnet(rule.address,+rule.prefix,family);
+  }
+  return list.check(candidate,version===4?'ipv4':'ipv6');
+}
+export function markKeyUsed(id) {
+  db.prepare('UPDATE keys SET last_used_at=? WHERE key_id=?').run(new Date().toISOString(),id);
+}
+const validKeyName = name => typeof name === 'string' && name.trim().length > 0 && name.trim().length <= 48;
+const validIps = ips => Array.isArray(ips) && ips.length <= 20 && ips.every(ipRule);
+
 const hash = value => createHash('sha256').update(value).digest('hex');
 const passHash = (value, salt) => scryptSync(value, salt, 32);
 function encodePassword(value) {
@@ -66,7 +106,7 @@ function logVerification(account, record) {
 }
 export function apiClient(req) {
   if (typeof req.headers.apikey !== 'string' || req.headers.apikey.length !== 67) return null;
-  const key = db.prepare('SELECT k.*, a.active, a.price, a.balance FROM keys k JOIN accounts a ON a.id=k.account WHERE k.hash=?').get(hash(req.headers.apikey));
+  const key = db.prepare('SELECT k.*, a.active, a.price, a.balance FROM keys k JOIN accounts a ON a.id=k.account WHERE k.hash=? AND k.revoked_at IS NULL').get(hash(req.headers.apikey));
   return key && {...key, price:key.price ?? defaultPrice(), ips:JSON.parse(key.ips)};
 }
 export function completeVerification(account, cents, record) {
@@ -93,7 +133,7 @@ export async function accountRoute(req,res,path,send,body) {
   const account = loggedIn(req);
   if (req.method === 'GET' && path === '/api/account') {
     if (!account) return send(401,{reason:'login_required'});
-    const keys = db.prepare('SELECT prefix,ips,mode FROM keys WHERE account=?').all(account.id).map(key=>({...key,ips:JSON.parse(key.ips)}));
+    const keys = db.prepare('SELECT key_id,name,prefix,ips,mode,created_at,last_used_at,revoked_at FROM keys WHERE account=? ORDER BY revoked_at IS NOT NULL,created_at DESC,rowid DESC LIMIT 50').all(account.id).map(key=>({...key,ips:JSON.parse(key.ips)}));
     const ledger = db.prepare('SELECT request_id,kind,amount,balance,time FROM ledger WHERE account=? ORDER BY id DESC LIMIT 50').all(account.id);
     const members = account.role === 'admin' ? db.prepare("SELECT id,email,active,balance,price FROM accounts WHERE role='member' ORDER BY id DESC LIMIT 100").all() : undefined;
     const requests = db.prepare('SELECT request_id,mode,reason,status,ms,time FROM request_records WHERE account=? ORDER BY time DESC LIMIT 100').all(account.id);
@@ -127,20 +167,32 @@ export async function accountRoute(req,res,path,send,body) {
     res.setHeader('Set-Cookie',sessionCookie('',0));
     return send(200,{ok:true});
   }
-  if (path === '/api/account/key') {
+  if (path === '/api/account/key' || path.startsWith('/api/account/key/')) {
     if (!account.active) return send(403,{reason:'account_not_enabled'});
-    if (!Array.isArray(data.ips) || data.ips.length > 20 || !data.ips.every(ip=>typeof ip === 'string' && isIP(ip)) || !validModes.has(data.mode)) return send(400,{reason:'invalid_key_settings'});
-    const token = 'vs_'+randomBytes(32).toString('hex');
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare('DELETE FROM keys WHERE account=?').run(account.id);
-      db.prepare('INSERT INTO keys VALUES (?,?,?,?,?)').run(hash(token),account.id,token.slice(0,12),JSON.stringify(data.ips),data.mode);
-      db.exec('COMMIT');
-    } catch(error) { db.exec('ROLLBACK'); throw error; }
-    return send(201,{key:token});
-  }
-  if (path === '/api/account/key/revoke') {
-    db.prepare('DELETE FROM keys WHERE account=?').run(account.id);
+    if (path === '/api/account/key') {
+      if (!validKeyName(data.name) || !validIps(data.ips) || !validModes.has(data.mode)) return send(400,{reason:'invalid_key_settings'});
+      const token = 'vs_'+randomBytes(32).toString('hex');
+      const inserted = db.prepare(`INSERT INTO keys(hash,account,prefix,ips,mode,key_id,name,created_at)
+        SELECT ?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM keys WHERE account=? AND revoked_at IS NULL)<5`)
+        .run(hash(token),account.id,token.slice(0,12),JSON.stringify(data.ips),data.mode,randomBytes(16).toString('hex'),data.name.trim(),new Date().toISOString(),account.id);
+      return inserted.changes ? send(201,{key:token}) : send(409,{reason:'key_limit'});
+    }
+    if (typeof data.id !== 'string' || !/^[a-f0-9]{32}$/.test(data.id)) return send(400,{reason:'bad_request'});
+    const key = db.prepare('SELECT key_id FROM keys WHERE key_id=? AND account=? AND revoked_at IS NULL').get(data.id,account.id);
+    if (!key) return send(404,{reason:'key_not_found'});
+    if (path.endsWith('/rename') && validKeyName(data.name)) {
+      db.prepare('UPDATE keys SET name=? WHERE key_id=? AND account=?').run(data.name.trim(),data.id,account.id);
+    } else if (path.endsWith('/ips') && validIps(data.ips)) {
+      db.prepare('UPDATE keys SET ips=? WHERE key_id=? AND account=?').run(JSON.stringify(data.ips),data.id,account.id);
+    } else if (path.endsWith('/rotate')) {
+      const token = 'vs_'+randomBytes(32).toString('hex');
+      db.prepare('UPDATE keys SET hash=?,prefix=?,last_used_at=NULL WHERE key_id=? AND account=?').run(hash(token),token.slice(0,12),data.id,account.id);
+      return send(200,{key:token});
+    } else if (path.endsWith('/revoke')) {
+      db.prepare('UPDATE keys SET revoked_at=? WHERE key_id=? AND account=?').run(new Date().toISOString(),data.id,account.id);
+    } else {
+      return send(400,{reason:'invalid_key_settings'});
+    }
     return send(200,{ok:true});
   }
   if (account.role !== 'admin') return send(403,{reason:'admin_required'});
