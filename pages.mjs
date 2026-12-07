@@ -24,12 +24,12 @@ const pages = {
   "/docs": ["驗證對接文件", docsPage(), "docs.js"],
   "/login": [
     "登入",
-    "<div class=\"auth panel\"><h1>登入會員中心</h1><form id=\"authForm\"><label>電子郵件<input name=\"email\" type=\"email\" required autocomplete=\"email\"></label>\n<label>密碼<input name=\"password\" type=\"password\" required minlength=\"12\" maxlength=\"128\" autocomplete=\"current-password\"></label>\n<button type=\"submit\" value=\"login\">登入</button></form><p>還沒有帳號？ <a href=\"/register\">立即註冊</a></p><p id=\"accountNotice\" role=\"status\"></p></div>",
+    "<div class=\"auth panel\"><h1>登入會員中心</h1><form id=\"authForm\"><label>電子郵件<input name=\"email\" type=\"email\" required autocomplete=\"email\"></label>\n<label>密碼<input name=\"password\" type=\"password\" required minlength=\"8\" maxlength=\"128\" autocomplete=\"current-password\"></label>\n<button type=\"submit\" value=\"login\">登入</button></form><p>還沒有帳號？ <a href=\"/register\">立即註冊</a></p><p id=\"accountNotice\" role=\"status\"></p></div>",
     "account.js"
   ],
   "/register": [
     "註冊",
-    "<div class=\"auth panel\"><h1>建立帳號</h1><p>使用電子郵件與至少 12 字元的密碼。</p><form id=\"authForm\"><label>電子郵件<input name=\"email\" type=\"email\" required autocomplete=\"email\"></label>\n<label>密碼<input name=\"password\" type=\"password\" required minlength=\"12\" maxlength=\"128\" autocomplete=\"new-password\"></label>\n<button type=\"submit\" value=\"register\">註冊</button></form><p>已有帳號？ <a href=\"/login\">登入</a></p><p id=\"accountNotice\" role=\"status\"></p></div>",
+    "<div class=\"auth panel\"><h1>建立帳號</h1><p>使用電子郵件與至少 8 字元的密碼。</p><form id=\"authForm\"><label>電子郵件<input name=\"email\" type=\"email\" required autocomplete=\"email\"></label>\n<label>密碼<input name=\"password\" type=\"password\" required minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\"></label>\n<button type=\"submit\" value=\"register\">註冊</button></form><p>已有帳號？ <a href=\"/login\">登入</a></p><p id=\"accountNotice\" role=\"status\"></p></div>",
     "account.js"
   ],
   "/dashboard": [

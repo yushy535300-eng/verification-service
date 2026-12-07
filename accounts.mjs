@@ -79,11 +79,11 @@ function encodePassword(value) {
   return salt+':'+passHash(value,salt).toString('hex');
 }
 const emailValid = email => typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-const passwordValid = password => typeof password === 'string' && password.length >= 12 && password.length <= 128;
+const passwordValid = password => typeof password === 'string' && password.length >= 8 && password.length <= 128;
 const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
 const adminPassword = process.env.ADMIN_PASSWORD;
 if (adminEmail || adminPassword) {
-  if (!emailValid(adminEmail) || !passwordValid(adminPassword)) throw new Error('Set ADMIN_EMAIL and an ADMIN_PASSWORD of 12 to 128 characters');
+  if (!emailValid(adminEmail) || !passwordValid(adminPassword)) throw new Error('Set ADMIN_EMAIL and an ADMIN_PASSWORD of 8 to 128 characters');
   const existing = db.prepare('SELECT role FROM accounts WHERE email=?').get(adminEmail);
   if (existing && existing.role !== 'admin') throw new Error('ADMIN_EMAIL already belongs to a member');
   if (!existing) db.prepare("INSERT INTO accounts(email,password,role,active) VALUES (?,?,'admin',1)").run(adminEmail,encodePassword(adminPassword));
