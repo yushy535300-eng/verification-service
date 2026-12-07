@@ -91,17 +91,30 @@ async function body(req) {
   }
 }
 
+function partnerOrigin(raw) {
+  if (typeof raw !== 'string' || raw.length > 256) return null;
+  try {
+    const url = new URL(raw);
+    const local = url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname);
+    return (url.protocol === 'https:' || local) && url.origin === raw ? url.origin : null;
+  } catch { return null; }
+}
+
 const server = createServer(async (req, res) => {
   const start = Date.now();
-  const path = new URL(req.url, 'http://localhost').pathname;
+  const url = new URL(req.url, 'http://localhost');
+  const path = url.pathname;
+  const frameOrigin = path === '/embed' ? partnerOrigin(url.searchParams.get('parent')) : null;
+  const framePolicy = frameOrigin ?? "'none'";
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src 'self' data:; frame-ancestors "+framePolicy+"; base-uri 'none'");
   const send = (status, data) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(data));
   };
   if (req.method === 'GET' && path === '/health') return send(200, { ok:true });
+  if (req.method === 'GET' && path === '/embed' && !frameOrigin) return send(400,{reason:'invalid_parent_origin'});
   const html = req.method === 'GET' ? page(path, path === '/pricing' ? defaultPrice() : 0) : null;
   if (html) {
     if (path === '/demo') {
@@ -133,10 +146,12 @@ const server = createServer(async (req, res) => {
     if (!input) return send(400, { reason: 'bad_request' });
     if (path.endsWith('/session')) {
       if (typeof input.player !== 'string' || !input.player.trim() || input.player.length > 128) return send(400, { reason: 'bad_request' });
+      const origin = input.origin === undefined ? null : partnerOrigin(input.origin);
+      if (input.origin !== undefined && !origin) return send(400,{reason:'invalid_parent_origin'});
       if (client.mode === 'turnstile' && !sitekey) return send(503, { reason: 'turnstile_not_configured' });
       if (integrationTickets.size >= 20000) return send(503, { reason: 'server_busy' });
       const ticket = randomBytes(32).toString('base64url');
-      integrationTickets.set(digest(ticket).toString('hex'), { player:input.player, expires:start+ttl, mode:client.mode, account:client.account, cents:client.mode === 'none' ? 0 : client.price });
+      integrationTickets.set(digest(ticket).toString('hex'), { player:input.player, expires:start+ttl, mode:client.mode, origin, account:client.account, cents:client.mode === 'none' ? 0 : client.price });
       return send(201, { ok:true, session:ticket, expiresIn:Math.ceil(ttl/1000), scope:'verify', path:'/demo#session='+ticket });
     }
     const ticket = typeof input.session === 'string' && integrationTickets.get(digest(input.session).toString('hex'));
@@ -145,25 +160,36 @@ const server = createServer(async (req, res) => {
     if (!ticket.result) return send(ticket.expires <= start ? 410 : 202, { reason:ticket.expires <= start ? 'challenge_expired' : 'pending' });
     return send(200, { player:ticket.player, ...ticket.result });
   }
-  const id = req.headers.cookie?.match(/(?:^|;\s*)verify_session=([a-f0-9]{48})(?:;|$)/)?.[1];
-  if (!id) return send(401, { reason: 'session_required' });
-
+  const cookieId = req.headers.cookie?.match(/(?:^|;\s*)verify_session=([a-f0-9]{48})(?:;|$)/)?.[1];
   if (!allowed(req.socket.remoteAddress, start)) return send(429, { reason: 'rate_limited' });
+  const historyRequest = req.method === 'GET' && path === '/api/history';
+  const mutation = req.method === 'POST' && ['/api/challenges','/api/verify'].includes(path);
+  if (!historyRequest && !mutation) return send(404,{reason:'not_found'});
+  let input = {};
+  if (mutation) {
+    if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return send(415,{reason:'json_required'});
+    try { input = await body(req); } catch { return send(400,{reason:'bad_request'}); }
+    if (!input) return send(400,{reason:'bad_request'});
+  }
+  let id = cookieId;
+  if (input.embedOrigin !== undefined) {
+    const embedOrigin = partnerOrigin(input.embedOrigin);
+    const key = typeof input.ticket === 'string' && digest(input.ticket).toString('hex');
+    const ticket = key && integrationTickets.get(key);
+    if (!embedOrigin || !ticket || ticket.origin !== embedOrigin || ticket.expires <= start) {
+      return send(403,{reason:'challenge_unavailable'});
+    }
+    id = 'embed:'+key;
+  }
+  if (!id) return send(401,{reason:'session_required'});
   let session = sessions.get(id);
   if (!session) {
-    if (sessions.size >= 10000) return send(503, { reason: 'server_busy' });
-    session = { history: [], recent: [], expires: start+1800000 };
-    sessions.set(id, session);
+    if (sessions.size >= 10000) return send(503,{reason:'server_busy'});
+    session = { history:[], recent:[], expires:start+1800000 };
+    sessions.set(id,session);
   }
-  if (session.expires <= start) return send(401, { reason: 'session_required' });
-  if (req.method === 'GET' && path === '/api/history') {
-    return send(200, { history: session.history, turnstile: Boolean(sitekey) });
-  }
-  if (req.method !== 'POST' || !['/api/challenges', '/api/verify'].includes(path)) return send(404, { reason: 'not_found' });
-  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return send(415, { reason: 'json_required' });
-  let input;
-  try { input = await body(req); } catch { return send(400, { reason: 'bad_request' }); }
-  if (!input) return send(400, { reason: 'bad_request' });
+  if (session.expires <= start) return send(401,{reason:'session_required'});
+  if (historyRequest) return send(200,{history:session.history,turnstile:Boolean(sitekey)});
 
   if (path === '/api/challenges') {
     const key = typeof input.ticket === 'string' ? digest(input.ticket).toString('hex') : null;
@@ -171,6 +197,7 @@ const server = createServer(async (req, res) => {
     if (key && (!ticket || ticket.expires <= start || (ticket.owner && ticket.owner !== id) || ticket.started)) {
       return send(403, { reason:'challenge_unavailable' });
     }
+    if (ticket?.origin && !input.embedOrigin) return send(403,{reason:'embed_required'});
     if (ticket) input.mode = ticket.mode;
     if (!modes.has(input.mode)) return send(400, { reason: 'unknown_mode' });
     if (input.mode === 'turnstile' && !sitekey) return send(503, { reason: 'turnstile_not_configured' });

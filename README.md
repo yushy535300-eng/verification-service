@@ -30,3 +30,9 @@
 ## 網站入口
 
 首頁 `/`，驗證方式 `/products`，定價 `/pricing`，試用 `/demo`，文件 `/docs`，註冊 `/register`，登入 `/login`。會員總覽在 `/dashboard`，另有金鑰、錢包、正式請求紀錄與管理員分頁。
+
+### 客戶原頁嵌入
+
+合作方後端申請通行證時送入 `{"player":"會員識別碼","origin":"https://客戶網站網域"}`，把回應的 `session` 交給前端。該網站前端載入本服務的 `/sdk/verify-embed.js`，並執行 `await VerificationStudio.mount({container: document.querySelector('#verify'), session})`。完成通知只有請求編號。合作方後端仍需呼叫結果 API，確認 `ok: true` 才接受操作。
+
+嵌入模式不依賴第三方 Cookie。正式網域用 HTTPS，本機開發可用 localhost 或 127.0.0.1。合作方若設定 CSP，須允許本服務為 script-src 和 frame-src。原本不帶 origin 的通行證使用獨立驗證頁或彈窗。

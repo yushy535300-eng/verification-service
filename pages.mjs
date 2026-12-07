@@ -21,7 +21,7 @@ const pages = {
   ],
   "/docs": [
     "API 文件",
-    "<h1>API 對接文件</h1><div class=\"panel\"><h2>申請通行證</h2><p>由合作方後端帶 <code>apikey</code> 標頭，送出會員識別碼。金鑰保留在後端。</p><pre>POST /v1/verify/session\nContent-Type: application/json\n\n{\"player\":\"會員識別碼\"}</pre><p>回應提供一次性 <code>session</code>、有效秒數與驗證頁 <code>path</code>。</p></div><div class=\"panel\"><h2>開啟驗證與查驗</h2><p>使用回應中的 <code>path</code> 開啟驗證頁，或載入 <code>/sdk/verify-embed.js</code> 後呼叫 <code>VerificationStudio.open({ session })</code>。</p><pre>POST /v1/verify/result\n\n{\"player\":\"會員識別碼\",\"session\":\"通行證\"}</pre><p>合作方後端使用相同金鑰查詢。202 表示等待，只有 <code>ok: true</code> 表示通過。</p></div><div class=\"panel\"><h2>常見結果</h2><p>401 金鑰無效 · 403 無權限或來源 IP 不符 · 410 通行證逾時 · 429 請求過多。</p></div>",
+    "<h1>API 對接文件</h1><div class=\"panel\"><h2>申請通行證</h2><p>由合作方後端帶 <code>apikey</code> 標頭，送出會員識別碼。金鑰保留在後端。</p><pre>POST /v1/verify/session\nContent-Type: application/json\n\n{\"player\":\"會員識別碼\"}</pre><p>回應提供一次性 <code>session</code>、有效秒數與驗證頁 <code>path</code>。</p></div><div class=\"panel\"><h2>開啟驗證與查驗</h2><p>使用回應中的 <code>path</code> 開啟驗證頁。頁內模式需由後端申請時帶上網站 <code>origin</code>，前端載入 <code>/sdk/verify-embed.js</code> 後呼叫 <code>VerificationStudio.mount({ container, session })</code>。</p><pre>POST /v1/verify/result\n\n{\"player\":\"會員識別碼\",\"session\":\"通行證\"}</pre><p>合作方後端使用相同金鑰查詢。202 表示等待，只有 <code>ok: true</code> 表示通過。</p></div><div class=\"panel\"><h2>常見結果</h2><p>401 金鑰無效 · 403 無權限或來源 IP 不符 · 410 通行證逾時 · 429 請求過多。</p></div>",
     ""
   ],
   "/login": [
@@ -66,9 +66,13 @@ const memberLinks = [['/dashboard','總覽'],['/dashboard/keys','金鑰'],['/das
 const nav = (links, path) => links.map(([url, name]) => '<a href="'+url+'"'+(url===path?' aria-current="page"':'')+'>'+name+'</a>').join('');
 
 export function page(path, price) {
-  const route = pages[path];
+  const embedded = path === '/embed';
+  const route = pages[embedded ? '/demo' : path];
   if (!route) return null;
   const [title, content, script] = route;
+  if (embedded) {
+    return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>人機驗證</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head><body><main>'+content.split('<section id="records">')[0]+'</main></body></html>';
+  }
   const dashboard = path.startsWith('/dashboard');
   return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'｜驗證工作台</title><link rel="stylesheet" href="/style.css">'+(script?'<script src="/'+script+'" defer></script>':'')+'</head><body><header class="sitebar"><a class="brand" href="/">驗證工作台</a><nav aria-label="網站導覽">'+nav(publicLinks,path)+'</nav><div class="userlinks"><a href="/login">登入</a><a class="secondary" href="/dashboard">會員中心</a></div></header><div class="shell'+(dashboard?' with-sidebar':'')+'">'+(dashboard?'<aside aria-label="會員導覽"><nav>'+nav(memberLinks,path)+'</nav></aside>':'')+'<main>'+(dashboard?'<div class="split context"><span id="memberSummary"></span><button id="logout" type="button" hidden>登出</button></div><p id="accountNotice" role="status"></p><div id="memberArea" hidden>':'')+content.replace('%%PRICE%%',(price/100).toFixed(2))+(dashboard?'</div>':'')+'</main></div><footer><a href="/">驗證工作台</a><a href="/docs">對接文件</a><a href="/register">建立帳號</a></footer></body></html>';
 }

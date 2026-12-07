@@ -5,6 +5,8 @@ const buttons = [...document.querySelectorAll('[data-mode]')];
 const flow = new URLSearchParams(location.hash.slice(1));
 const ticket = flow.get('session');
 const channel = flow.get('channel');
+const embedded = location.pathname === '/embed';
+const embedOrigin = embedded ? new URLSearchParams(location.search).get('parent') : undefined;
 let callerOrigin;
 try {
   const parsed = new URL(flow.get('caller'));
@@ -83,7 +85,7 @@ byId('start').addEventListener('click', async () => {
   byId('result').hidden = true;
   show('正在建立通行證');
   try {
-    current = await api('/api/challenges', {mode,ticket});
+    current = await api('/api/challenges', {mode,ticket,embedOrigin});
     if (!current.requestId) return show(messages[current.reason] ?? current.reason);
     byId('challenge').hidden = false;
     if (current.type === 'image') {
@@ -112,17 +114,23 @@ byId('challenge').addEventListener('submit', async event => {
   busy(true);
   byId('submit').disabled = true;
   try {
-    const data = await api('/api/verify', { requestId:current.requestId, answer:byId('answer').value, token });
+    const data = await api('/api/verify', { requestId:current.requestId, answer:byId('answer').value, token,ticket,embedOrigin });
     clear();
     byId('result').textContent = JSON.stringify(data, null, 2);
     byId('result').hidden = false;
     show(messages[data.reason] ?? data.reason);
     if (ticket && channel && callerOrigin && data.requestId) {
-      window.opener?.postMessage({ type:'verification_complete', channel, requestId:data.requestId }, callerOrigin);
+      (embedded ? window.parent : window.opener)?.postMessage({ type:'verification_complete', channel, requestId:data.requestId }, callerOrigin);
     }
-    await refresh().catch(() => { byId('service').textContent = '紀錄暫時無法更新'; });
+    if (!embedded) await refresh().catch(() => { byId('service').textContent = '紀錄暫時無法更新'; });
   } catch {
     clear(); show('連線中斷，請重新建立通行證');
   } finally { busy(false); }
 });
-refresh().catch(() => { byId('service').textContent = '無法取得服務狀態'; });
+if (embedded) {
+  byId('modes').querySelector('h1').textContent = '人機驗證';
+  byId('modes').querySelector('p').textContent = '完成本次驗證以繼續。';
+  byId('modes').querySelector('.grid').hidden = true;
+} else {
+  refresh().catch(() => { byId('service').textContent = '無法取得服務狀態'; });
+}
